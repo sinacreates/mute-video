@@ -241,9 +241,9 @@ enum Mode: String, CaseIterable, Identifiable {
     }
     var title: String {
         switch self {
-        case .mute: return "Drop a video to remove its sound"
-        case .mp3: return "Drop a video to save its sound"
-        case .crop: return "Drop a video to crop it"
+        case .mute: return "Drop here to mute"
+        case .mp3: return "Drop here to get an MP3"
+        case .crop: return "Crop a video"
         }
     }
     var hint: String {
@@ -299,7 +299,6 @@ enum CropShape: String, CaseIterable, Identifiable {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
-    @Published var mode: Mode = .mute
     @Published var jobs: [Job] = []
     @Published var draft: CropDraft?
     @Published var outputFolder: URL?
@@ -328,7 +327,7 @@ final class AppModel: ObservableObject {
         persist()
     }
 
-    func add(_ urls: [URL]) {
+    func add(_ urls: [URL], as mode: Mode = .mute) {
         message = nil
         let files = urls.filter { $0.isFileURL }
         if mode == .crop {
@@ -340,11 +339,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func choose() {
+    func choose(_ mode: Mode) {
         let p = NSOpenPanel()
         p.allowsMultipleSelection = true
         p.allowedContentTypes = [.movie, .video, .mpeg4Movie, .quickTimeMovie]
-        if p.runModal() == .OK { add(p.urls) }
+        if p.runModal() == .OK { add(p.urls, as: mode) }
     }
 
     func openNextCrop() {
@@ -453,33 +452,41 @@ final class AppModel: ObservableObject {
 
 struct DropArea: View {
     @ObservedObject var model: AppModel
+    let mode: Mode
     let compact: Bool
     @State private var targeted = false
 
     var body: some View {
-        let layout = compact ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 8))
+        // Crop is the occasional job, so it is always a slim row.
+        let slim = compact || mode == .crop
+        let layout = slim ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 6))
         layout {
-            Image(systemName: model.mode.icon)
-                .font(.system(size: compact ? 18 : 30, weight: .regular))
+            Image(systemName: mode.icon)
+                .font(.system(size: slim ? 17 : 28))
                 .foregroundStyle(targeted ? Color.accentColor : Color.secondary)
-                .frame(width: compact ? 24 : nil)
-            VStack(alignment: compact ? .leading : .center, spacing: 2) {
-                Text(model.mode.title).font(.system(size: compact ? 13 : 15, weight: .semibold))
-                Text(model.mode.hint).font(.system(size: 12)).foregroundStyle(.secondary)
+                .frame(width: slim ? 24 : nil)
+            VStack(alignment: slim ? .leading : .center, spacing: 2) {
+                Text(mode.title).font(.system(size: slim ? 13 : 15, weight: .semibold))
+                if mode != .crop {
+                    Text(mode.hint).font(.system(size: 12)).foregroundStyle(.secondary)
+                }
             }
-            if compact { Spacer(minLength: 8) }
-            Button("Choose file…") { model.choose() }
-                .padding(.top, compact ? 0 : 6)
+            if slim { Spacer(minLength: 8) }
+            Button("Choose…") { model.choose(mode) }
+                .controlSize(slim ? .small : .regular)
+                .padding(.top, slim ? 0 : 4)
         }
-        .padding(compact ? 14 : 20)
-        .frame(maxWidth: .infinity, maxHeight: compact ? nil : .infinity)
+        .padding(.horizontal, 14)
+        .padding(.vertical, mode == .crop ? 9 : 12)
+        .frame(maxWidth: .infinity, minHeight: mode == .crop ? nil : slim ? 62 : 118,
+               maxHeight: slim ? nil : .infinity)
         .background(RoundedRectangle(cornerRadius: 12)
             .fill(targeted ? Color.accentColor.opacity(0.08) : Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 12)
             .strokeBorder(targeted ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: 1))
         .contentShape(Rectangle())
         .onDrop(of: [UTType.fileURL], isTargeted: $targeted) { providers in
-            loadDroppedURLs(providers) { model.add($0) }
+            loadDroppedURLs(providers) { model.add($0, as: mode) }
             return true
         }
     }
@@ -630,17 +637,12 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Picker("Mode", selection: $model.mode) {
-                ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .disabled(model.draft != nil)
-
             if model.draft != nil {
                 CropEditor(model: model)
             } else {
-                DropArea(model: model, compact: !model.jobs.isEmpty)
+                DropArea(model: model, mode: .mute, compact: !model.jobs.isEmpty)
+                DropArea(model: model, mode: .mp3, compact: !model.jobs.isEmpty)
+                DropArea(model: model, mode: .crop, compact: true)
                 if !model.jobs.isEmpty {
                     ScrollView {
                         VStack(spacing: 0) {
@@ -744,7 +746,6 @@ enum Checks {
                 ]
             }
             if args[3] == "crop" {
-                model.mode = .crop
                 if let image = try? await previewFrame(video) {
                     var d = CropDraft(source: video, image: image)
                     d.shape = .square
@@ -752,11 +753,11 @@ enum Checks {
                     model.draft = d
                 }
             }
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: args[3] == "crop" ? 520 : 440),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 520),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.title = "Mute Video"
             window.contentViewController = NSHostingController(rootView: ContentView())
-            window.setContentSize(NSSize(width: 440, height: args[3] == "crop" ? 520 : 440))
+            window.setContentSize(NSSize(width: 440, height: 520))
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -777,6 +778,6 @@ struct MuteVideoApp: App {
         WindowGroup("Mute Video") {
             ContentView()
         }
-        .defaultSize(width: 440, height: 480)
+        .defaultSize(width: 440, height: 520)
     }
 }

@@ -6,6 +6,8 @@ A tiny Mac app for the three video chores that shouldn't need an editor. Drop a 
 
 ![The main window](screenshots/main.png)
 
+Mute and MP3 sit on the same screen, so you just drop onto the one you want. Crop is a small row underneath.
+
 - **Mute:** a copy of your video with no sound, without re-encoding the picture
 - **MP3:** the sound of your video as an MP3
 - **Crop:** choose an area (free, 9:16, 4:5, 1:1 or 16:9) and save a cropped copy
